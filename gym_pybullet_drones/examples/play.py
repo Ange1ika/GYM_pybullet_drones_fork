@@ -1,5 +1,6 @@
 import os
 import time
+import datetime
 import argparse
 import numpy as np
 import gymnasium as gym
@@ -10,14 +11,24 @@ from gym_pybullet_drones.utils.enums import ObservationType, ActionType
 from gym_pybullet_drones.utils.utils import sync
 from gym_pybullet_drones.utils.Logger import Logger
 
-DEFAULT_MODEL_PATH = "results/best_model.zip"
-DEFAULT_GUI = True
+DEFAULT_MODEL_PATH = "results/save-09.17.2025_06.32.20/best_model.zip"
+DEFAULT_GUI = False
 DEFAULT_OBS = ObservationType('kin')
 DEFAULT_ACT = ActionType('one_d_rpm')
-DEFAULT_AGENTS = 2
-DEFAULT_MA = False
+DEFAULT_AGENTS = 9
+DEFAULT_MA = True
 
-def play(model_path=DEFAULT_MODEL_PATH, multiagent=DEFAULT_MA, gui=DEFAULT_GUI):
+DEFAULT_RECORD_VIDEO = True  # Включаем запись по умолчанию
+DEFAULT_OUTPUT_FOLDER = 'results'
+
+def play(model_path=DEFAULT_MODEL_PATH, multiagent=DEFAULT_MA, gui=DEFAULT_GUI,
+         record_video=DEFAULT_RECORD_VIDEO, output_folder=DEFAULT_OUTPUT_FOLDER):
+    
+    timestamp = datetime.datetime.now().strftime("%m.%d.%Y_%H.%M.%S")
+    output_path = os.path.join(output_folder, f'playback-{timestamp}')
+    if not os.path.exists(output_path):
+        os.makedirs(output_path)
+        
     #### Load saved model ####
     if not os.path.isfile(model_path):
         print(f"[ERROR] Model file not found at: {model_path}")
@@ -28,9 +39,9 @@ def play(model_path=DEFAULT_MODEL_PATH, multiagent=DEFAULT_MA, gui=DEFAULT_GUI):
 
     #### Create test environment ####
     if not multiagent:
-        env = HoverAviary(gui=gui, obs=DEFAULT_OBS, act=DEFAULT_ACT)
+        env = HoverAviary(gui=gui, obs=DEFAULT_OBS, act=DEFAULT_ACT, record=record_video)
     else:
-        env = MultiHoverAviary(gui=gui, num_drones=DEFAULT_AGENTS, obs=DEFAULT_OBS, act=DEFAULT_ACT)
+        env = MultiHoverAviary(gui=gui, num_drones=DEFAULT_AGENTS, obs=DEFAULT_OBS, act=DEFAULT_ACT, record=record_video)
 
     logger = Logger(logging_freq_hz=int(env.CTRL_FREQ),
                     num_drones=DEFAULT_AGENTS if multiagent else 1,
@@ -44,6 +55,17 @@ def play(model_path=DEFAULT_MODEL_PATH, multiagent=DEFAULT_MA, gui=DEFAULT_GUI):
     for i in range((env.EPISODE_LEN_SEC+2)*env.CTRL_FREQ):
         action, _ = model.predict(obs, deterministic=True)
         obs, reward, terminated, truncated, info = env.step(action)
+        
+        # Получаем ошибку (расстояние до цели)
+        if multiagent: 
+            distance_errors = env._get_distance_error()
+            if not np.isinf(distance_errors).all(): # Выводим только если ошибки не бесконечные
+                print(f"Step {i}: Drone distances to target: {distance_errors}")
+        else: 
+            if hasattr(env, 'TARGET_POS') and env.TARGET_POS is not None and len(env.TARGET_POS) > 0:
+                distance_error = np.linalg.norm(env.pos[0] - env.TARGET_POS[0])
+                print(f"Step {i}: Drone 0 distance to target: {distance_error}")
+                
 
         obs2 = obs.squeeze()
         act2 = action.squeeze()

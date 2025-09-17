@@ -54,7 +54,7 @@ class MultiHoverAviary(BaseRLAviary):
             The type of action space (1 or 3D; RPMS, thurst and torques, or waypoint with PID control)
 
         """
-        self.EPISODE_LEN_SEC = 8
+        self.EPISODE_LEN_SEC = 10
         super().__init__(drone_model=drone_model,
                          num_drones=num_drones,
                          neighbourhood_radius=neighbourhood_radius,
@@ -68,7 +68,7 @@ class MultiHoverAviary(BaseRLAviary):
                          obs=obs,
                          act=act
                          )
-        self.TARGET_POS = self.INIT_XYZS + np.array([[0,0,1/(i+1)] for i in range(num_drones)])
+        self.TARGET_POS = self.INIT_XYZS + np.array([[-5/(i+1),0.5, 0.5] for i in range(num_drones)])
 
     ################################################################################
     
@@ -86,7 +86,23 @@ class MultiHoverAviary(BaseRLAviary):
         for i in range(self.NUM_DRONES):
             ret += max(0, 2 - np.linalg.norm(self.TARGET_POS[i,:]-states[i][0:3])**4)
         return ret
+    
+    ################################################################################
+    def _get_distance_error(self):
+        """Computes the current distance error.
 
+        Returns
+        -------
+        np.ndarray
+            Array of distance errors for each drone.
+        """
+        # Получаем состояния всех дронов
+        states = np.array([self._getDroneStateVector(i) for i in range(self.NUM_DRONES)])
+        
+        # Вычисляем расстояние до цели для каждого дрона
+        dist = np.linalg.norm(self.TARGET_POS[:, :3] - states[:, :3], axis=1)
+        
+        return dist
     ################################################################################
     
     def _computeTerminated(self):
@@ -102,7 +118,8 @@ class MultiHoverAviary(BaseRLAviary):
         dist = 0
         for i in range(self.NUM_DRONES):
             dist += np.linalg.norm(self.TARGET_POS[i,:]-states[i][0:3])
-        if dist < .0001:
+        #if dist < .0001:
+        if dist < 0.01:
             return True
         else:
             return False

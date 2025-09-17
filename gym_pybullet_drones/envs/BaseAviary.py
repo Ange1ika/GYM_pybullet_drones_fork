@@ -190,6 +190,11 @@ class BaseAviary(gym.Env):
                                                             nearVal=0.1,
                                                             farVal=1000.0
                                                             )
+        # Для визуализации начальных/конечных точек
+        self.INITIAL_POINTS_IDS = {}
+        self.LINES_IDS = {} # Словарь для хранения ID линий для каждого дрона
+        self.TARGET_POINTS_IDS = {} # Словарь для хранения ID точек для целей
+        
         #### Set initial poses #####################################
         if initial_xyzs is None:
             self.INIT_XYZS = np.vstack([np.array([x*4*self.L for x in range(self.NUM_DRONES)]), \
@@ -244,6 +249,19 @@ class BaseAviary(gym.Env):
 
         p.resetSimulation(physicsClientId=self.CLIENT)
         #### Housekeeping ##########################################
+        
+        if self.RECORD:
+            for i in range(self.NUM_DRONES):
+                if i in self.INITIAL_POINTS_IDS and self.INITIAL_POINTS_IDS[i] != -1:
+                    p.removeBody(self.INITIAL_POINTS_IDS[i], physicsClientId=self.CLIENT)
+                    self.INITIAL_POINTS_IDS[i] = -1
+                if i in self.TARGET_POINTS_IDS and self.TARGET_POINTS_IDS[i] != -1:
+                    p.removeBody(self.TARGET_POINTS_IDS[i], physicsClientId=self.CLIENT)
+                    self.TARGET_POINTS_IDS[i] = -1
+                if i in self.LINES_IDS and self.LINES_IDS[i] != -1:
+                    p.removeUserDebugItem(self.LINES_IDS[i], physicsClientId=self.CLIENT)
+                    self.LINES_IDS[i] = -1
+                    
         self._housekeeping()
         #### Update and store the drones kinematic information #####
         self._updateAndStoreKinematicInformation()
@@ -372,6 +390,10 @@ class BaseAviary(gym.Env):
             self.last_clipped_action = clipped_action
         #### Update and store the drones kinematic information #####
         self._updateAndStoreKinematicInformation()
+        
+        if self.RECORD: # Обновляем линии только если GUI включен
+            self._update_target_lines()
+            
         #### Prepare the return values #############################
         obs = self._computeObs()
         reward = self._computeReward()
@@ -384,6 +406,35 @@ class BaseAviary(gym.Env):
     
     ################################################################################
     
+    def _update_target_lines(self):
+        """Обновляет линии от дронов к целевым точкам."""
+        if not self.RECORD: 
+            return
+
+        for i in range(self.NUM_DRONES):
+            # Проверяем, что у нас есть целевая позиция для дрона
+            if hasattr(self, 'TARGET_POS') and self.TARGET_POS is not None and i < len(self.TARGET_POS):
+                current_drone_pos = p.getBasePositionAndOrientation(self.DRONE_IDS[i], physicsClientId=self.CLIENT)[0]
+                target_pos = self.TARGET_POS[i]
+
+                # Удаляем старую линию, если она существует
+                if i in self.LINES_IDS and self.LINES_IDS[i] != -1:
+                    p.removeUserDebugItem(self.LINES_IDS[i], physicsClientId=self.CLIENT)
+                
+                # Создаем новую линию
+                self.LINES_IDS[i] = p.addUserDebugLine(
+                    lineFromXYZ=current_drone_pos,
+                    lineToXYZ=target_pos,
+                    lineColorRGB=[1, 0.5, 0, 1], # Оранжевый
+                    lineWidth=2,
+                    physicsClientId=self.CLIENT
+                )
+            else: # Если TARGET_POS нет или не определена для этого дрона, убеждаемся, что старая линия удалена
+                if i in self.LINES_IDS and self.LINES_IDS[i] != -1:
+                    p.removeUserDebugItem(self.LINES_IDS[i], physicsClientId=self.CLIENT)
+                    self.LINES_IDS[i] = -1 # Сбросить ID
+                    
+    ################################################################################
     def render(self,
                mode='human',
                close=False
@@ -503,6 +554,60 @@ class BaseAviary(gym.Env):
             # p.setCollisionFilterPair(bodyUniqueIdA=self.PLANE_ID, bodyUniqueIdB=self.DRONE_IDS[i], linkIndexA=-1, linkIndexB=-1, enableCollision=0, physicsClientId=self.CLIENT)
         if self.OBSTACLES:
             self._addObstacles()
+        
+        # НОВАЯ ЛОГИКА ДЛЯ СОЗДАНИЯ СТАТИЧЕСКИХ ТОЧЕК
+        if self.RECORD:
+            for i in range(self.NUM_DRONES):
+                # Начальная позиция дрона
+                start_pos = self.INIT_XYZS[i]
+
+                # Отрисовка начальной точки (синий)
+                # Создаем только один раз за сброс
+                if i not in self.INITIAL_POINTS_IDS or self.INITIAL_POINTS_IDS[i] == -1: # Проверка, что не создано
+                    initial_sphere_visual_id = p.createVisualShape(
+                        shapeType=p.GEOM_SPHERE,
+                        radius=0.1,
+                        rgbaColor=[0, 0, 1, 1], # Синий
+                        physicsClientId=self.CLIENT
+                    )
+                    self.INITIAL_POINTS_IDS[i] = p.createMultiBody(
+                        baseMass=0, # Статический объект
+                        baseCollisionShapeIndex=-1,
+                        baseVisualShapeIndex=initial_sphere_visual_id,
+                        basePosition=start_pos,
+                        physicsClientId=self.CLIENT
+                    )
+                else: # Если уже создано, просто обновляем позицию
+                    p.resetBasePositionAndOrientation(self.INITIAL_POINTS_IDS[i], start_pos, [0,0,0,1], physicsClientId=self.CLIENT)
+
+                # Целевая позиция дрона
+                # Мы проверяем наличие self.TARGET_POS, т.к. она определяется в MultiHoverAviary
+                target_pos = None
+                if hasattr(self, 'TARGET_POS') and self.TARGET_POS is not None and i < len(self.TARGET_POS):
+                    target_pos = self.TARGET_POS[i]
+                
+                # Отрисовка целевой точки (красный)
+                if target_pos is not None:
+                    if i not in self.TARGET_POINTS_IDS or self.TARGET_POINTS_IDS[i] == -1: # Создаем только один раз за сброс
+                        target_sphere_visual_id = p.createVisualShape(
+                            shapeType=p.GEOM_SPHERE,
+                            radius=0.1,
+                            rgbaColor=[1, 0, 0, 1], # Красный
+                            physicsClientId=self.CLIENT
+                        )
+                        self.TARGET_POINTS_IDS[i] = p.createMultiBody(
+                            baseMass=0,
+                            baseCollisionShapeIndex=-1,
+                            baseVisualShapeIndex=target_sphere_visual_id,
+                            basePosition=target_pos,
+                            physicsClientId=self.CLIENT
+                        )
+                    else: # Если уже создано, просто обновляем позицию
+                        p.resetBasePositionAndOrientation(self.TARGET_POINTS_IDS[i], target_pos, [0,0,0,1], physicsClientId=self.CLIENT)
+                # Если TARGET_POS не существует для этого дрона, убеждаемся, что старая точка удалена
+                elif i in self.TARGET_POINTS_IDS and self.TARGET_POINTS_IDS[i] != -1:
+                    p.removeBody(self.TARGET_POINTS_IDS[i], physicsClientId=self.CLIENT)
+                    self.TARGET_POINTS_IDS[i] = -1 # Сбросить ID
     
     ################################################################################
 
