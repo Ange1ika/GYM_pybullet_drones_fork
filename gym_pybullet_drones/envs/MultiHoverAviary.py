@@ -68,7 +68,7 @@ class MultiHoverAviary(BaseRLAviary):
                          obs=obs,
                          act=act
                          )
-        self.TARGET_POS = self.INIT_XYZS + np.array([[-5/(i+1),0.5, 0.5] for i in range(num_drones)])
+        self.TARGET_POS = self.INIT_XYZS + np.array([[-3/(i+1),0.5, 0.5] for i in range(num_drones)])
 
     ################################################################################
     
@@ -137,8 +137,8 @@ class MultiHoverAviary(BaseRLAviary):
         """
         states = np.array([self._getDroneStateVector(i) for i in range(self.NUM_DRONES)])
         for i in range(self.NUM_DRONES):
-            if (abs(states[i][0]) > 2.0 or abs(states[i][1]) > 2.0 or states[i][2] > 2.0 # Truncate when a drones is too far away
-             or abs(states[i][7]) > .4 or abs(states[i][8]) > .4 # Truncate when a drone is too tilted
+            if (abs(states[i][0]) > 6.0 or abs(states[i][1]) > 6.0 or states[i][2] > 6.0 # Truncate when a drones is too far away
+             or abs(states[i][7]) > .8 or abs(states[i][8]) > .8 # Truncate when a drone is too tilted
             ):
                 return True
         if self.step_counter/self.PYB_FREQ > self.EPISODE_LEN_SEC:

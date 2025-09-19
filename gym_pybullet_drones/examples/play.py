@@ -11,10 +11,10 @@ from gym_pybullet_drones.utils.enums import ObservationType, ActionType
 from gym_pybullet_drones.utils.utils import sync
 from gym_pybullet_drones.utils.Logger import Logger
 
-DEFAULT_MODEL_PATH = "results/save-09.17.2025_06.32.20/best_model.zip"
+DEFAULT_MODEL_PATH = "/home/anzhelika/gym-pybullet-drones/results/save-09.19.2025_19.07.17/best_model.zip"
 DEFAULT_GUI = False
 DEFAULT_OBS = ObservationType('kin')
-DEFAULT_ACT = ActionType('one_d_rpm')
+DEFAULT_ACT = ActionType('rpm')
 DEFAULT_AGENTS = 9
 DEFAULT_MA = True
 
